@@ -104,6 +104,9 @@ func (c *Client) Stream(
 				tools[ev.Index] = &toolAcc{
 					id:   ev.Delta.Message.ToolCalls.ID,
 					name: ev.Delta.Message.ToolCalls.Function.Name,
+					// The start of a call may already carry the first
+					// piece of its arguments.
+					args: []byte(ev.Delta.Message.ToolCalls.Function.Arguments),
 				}
 			case "tool-call-delta":
 				if acc := tools[ev.Index]; acc != nil {

@@ -13,12 +13,13 @@ type Model struct {
 	DefaultEndpoints []string `json:"default_endpoints,omitempty"`
 }
 
-// Models lists the models available to the account.
+// Models lists the models available to the account. It asks for the largest
+// page the API serves, which holds every model; the default page holds 20.
 func (c *Client) Models(ctx context.Context) ([]Model, error) {
 	var out struct {
 		Models []Model `json:"models"`
 	}
-	if err := c.getJSON(ctx, "/v1/models", &out); err != nil {
+	if err := c.getJSON(ctx, "/v1/models?page_size=1000", &out); err != nil {
 		return nil, err
 	}
 	return out.Models, nil

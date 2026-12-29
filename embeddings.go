@@ -2,6 +2,8 @@ package cohere
 
 import (
 	"context"
+	"fmt"
+
 	"github.com/goloop/ai"
 )
 
@@ -13,7 +15,10 @@ type EmbedRequest struct {
 	EmbeddingTypes []string `json:"embedding_types,omitempty"`
 }
 
-// Embeddings sends a native v2 embed request and returns the float vectors.
+// Embeddings sends a native v2 embed request and returns the float vectors,
+// one for each text. A response with any other number of them is an error;
+// that includes a request whose EmbeddingTypes leaves "float" out, because
+// float vectors are all this method returns.
 func (c *Client) Embeddings(
 	ctx context.Context,
 	req *EmbedRequest,
@@ -32,6 +37,9 @@ func (c *Client) Embeddings(
 	}
 	if err := c.postJSON(ctx, "/v2/embed", &r, &out); err != nil {
 		return nil, err
+	}
+	if got := len(out.Embeddings.Float); got != len(r.Texts) {
+		return nil, fmt.Errorf("cohere: expected %d float embeddings, got %d", len(r.Texts), got)
 	}
 	return out.Embeddings.Float, nil
 }
