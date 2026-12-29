@@ -1,6 +1,10 @@
 package cohere
 
-import "context"
+import (
+	"context"
+	"errors"
+	"net/url"
+)
 
 // Model describes a model reported by Cohere.
 type Model struct {
@@ -14,15 +18,30 @@ type Model struct {
 }
 
 // Models lists the models available to the account. It asks for the largest
-// page the API serves, which holds every model; the default page holds 20.
+// page the API serves and follows the continuation token until the list ends.
 func (c *Client) Models(ctx context.Context) ([]Model, error) {
-	var out struct {
-		Models []Model `json:"models"`
+	var all []Model
+	seen := map[string]bool{}
+	path := "/v1/models?page_size=1000"
+	for {
+		var out struct {
+			Models []Model `json:"models"`
+			Next   string  `json:"next_page_token"`
+		}
+		if err := c.getJSON(ctx, path, &out); err != nil {
+			return nil, err
+		}
+		all = append(all, out.Models...)
+		if out.Next == "" {
+			return all, nil
+		}
+		// A token that comes back a second time would never let the list end.
+		if seen[out.Next] {
+			return nil, errors.New("cohere: the model list repeats a page token")
+		}
+		seen[out.Next] = true
+		path = "/v1/models?page_size=1000&page_token=" + url.QueryEscape(out.Next)
 	}
-	if err := c.getJSON(ctx, "/v1/models?page_size=1000", &out); err != nil {
-		return nil, err
-	}
-	return out.Models, nil
 }
 
 // GetModel retrieves one model by name.

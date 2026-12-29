@@ -41,6 +41,11 @@ func (c *Client) Embeddings(
 	if got := len(out.Embeddings.Float); got != len(r.Texts) {
 		return nil, fmt.Errorf("cohere: expected %d float embeddings, got %d", len(r.Texts), got)
 	}
+	for i, v := range out.Embeddings.Float {
+		if len(v) == 0 {
+			return nil, fmt.Errorf("cohere: no float embedding for text %d", i)
+		}
+	}
 	return out.Embeddings.Float, nil
 }
 

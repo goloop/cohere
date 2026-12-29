@@ -44,6 +44,78 @@ func TestModelsAsksForTheWholeList(t *testing.T) {
 	}
 }
 
+func TestModelsFollowsPages(t *testing.T) {
+	var asked []string
+	fail := false
+	c, done := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		asked = append(asked, r.URL.RawQuery)
+		switch r.URL.Query().Get("page_token") {
+		case "":
+			io.WriteString(w, `{"models":[{"name":"a"}],"next_page_token":"n/1 +"}`)
+		case "n/1 +":
+			if fail {
+				http.Error(w, `{"message":"down"}`, http.StatusInternalServerError)
+				return
+			}
+			io.WriteString(w, `{"models":[{"name":"b"}],"next_page_token":"last"}`)
+		case "last":
+			io.WriteString(w, `{"models":[{"name":"c"}]}`)
+		case "loop":
+			io.WriteString(w, `{"models":[{"name":"x"}],"next_page_token":"loop"}`)
+		}
+	})
+	defer done()
+
+	models, err := c.Models(context.Background())
+	if err != nil || len(models) != 3 || models[0].Name != "a" || models[2].Name != "c" {
+		t.Fatalf("models %+v, %v", models, err)
+	}
+	if len(asked) != 3 || asked[1] != "page_size=1000&page_token=n%2F1+%2B" {
+		t.Fatalf("asked %q", asked)
+	}
+	// An error on a later page fails the whole listing.
+	fail = true
+	if models, err = c.Models(context.Background()); err == nil || models != nil {
+		t.Fatalf("models %+v, %v", models, err)
+	}
+}
+
+func TestModelsStopsOnRepeatedToken(t *testing.T) {
+	calls := 0
+	c, done := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		io.WriteString(w, `{"models":[{"name":"x"}],"next_page_token":"loop"}`)
+	})
+	defer done()
+	if _, err := c.Models(context.Background()); err == nil || calls != 2 {
+		t.Fatalf("%d calls, %v", calls, err)
+	}
+}
+
+// A vector that is null or empty is a missing vector.
+func TestEmbeddingsNeedsEveryVector(t *testing.T) {
+	for _, body := range []string{
+		`{"embeddings":{"float":[null]}}`,
+		`{"embeddings":{"float":[[]]}}`,
+	} {
+		c, done := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+			io.WriteString(w, body)
+		})
+		out, err := c.Embed(context.Background(), "m", "text")
+		done()
+		if err == nil {
+			t.Errorf("%s: no error, got %v", body, out)
+		}
+	}
+	c, done := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, `{"embeddings":{"float":[[0,0]]}}`)
+	})
+	defer done()
+	if out, err := c.Embed(context.Background(), "m", "text"); err != nil || len(out) != 1 || len(out[0]) != 2 {
+		t.Errorf("zero vector: %v, %v", out, err)
+	}
+}
+
 // Arguments that arrive with the start of a tool call are part of the call.
 func TestStreamKeepsArgumentsFromTheStart(t *testing.T) {
 	events := []string{
