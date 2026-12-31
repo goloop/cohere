@@ -110,3 +110,30 @@ func TestStreamBrokenEventIsAnError(t *testing.T) {
 		t.Error("a stream with a broken event reported Done")
 	}
 }
+
+// A generation that fails midway ends the stream normally and says so only in
+// its finish reason; it must not look like a whole answer.
+func TestStreamFinishError(t *testing.T) {
+	_, doneSeen, err := streamOf(t, []string{
+		`data: {"type":"content-delta","delta":{"message":{"content":{"text":"half"}}}}`, ``,
+		`data: {"type":"message-end","delta":{"finish_reason":"ERROR","error":"out of capacity"}}`, ``,
+	})
+	var apiErr *ai.APIError
+	if !errors.As(err, &apiErr) || apiErr.Message != "out of capacity" {
+		t.Fatalf("err = %v, want the provider's message", err)
+	}
+	if doneSeen {
+		t.Error("a failed generation reported Done")
+	}
+}
+
+// A replayed call without arguments still carries an arguments object.
+func TestReplayedCallWithoutArguments(t *testing.T) {
+	msgs := chatMessages(&ai.Request{Messages: []ai.Message{{
+		Role:  ai.RoleAssistant,
+		Parts: []ai.Part{ai.ToolUse{ID: "1", Name: "f"}},
+	}}})
+	if got := msgs[0].ToolCalls[0].Function.Arguments; got != "{}" {
+		t.Errorf("Arguments = %q, want {}", got)
+	}
+}

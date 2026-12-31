@@ -176,7 +176,7 @@ func chatMessages(req *ai.Request) []ChatMessage {
 						Type: "function",
 						Function: ToolCallFunction{
 							Name:      v.Name,
-							Arguments: string(v.Input),
+							Arguments: toolArguments(v.Input),
 						},
 					})
 				}
@@ -210,7 +210,9 @@ func userContent(parts []ai.Part) any {
 	for _, p := range parts {
 		switch v := p.(type) {
 		case ai.Text:
-			blocks = append(blocks, ContentBlock{Type: "text", Text: v.Text})
+			if v.Text != "" { // an empty text block is refused
+				blocks = append(blocks, ContentBlock{Type: "text", Text: v.Text})
+			}
 		case ai.Image:
 			url := v.URL
 			if len(v.Data) > 0 {
@@ -223,6 +225,15 @@ func userContent(parts []ai.Part) any {
 		}
 	}
 	return blocks
+}
+
+// toolArguments renders the arguments of a replayed tool call. A call without
+// arguments carries an empty object, because the field is required.
+func toolArguments(in json.RawMessage) string {
+	if len(in) == 0 || string(in) == "null" {
+		return "{}"
+	}
+	return string(in)
 }
 
 func partsText(parts []ai.Part) string {
@@ -242,7 +253,7 @@ func cohereToResponse(cr *ChatResponse, raw []byte) (*ai.Response, error) {
 			InputTokens:  int(cr.Usage.Tokens.InputTokens),
 			OutputTokens: int(cr.Usage.Tokens.OutputTokens),
 		},
-		Raw: append(json.RawMessage(nil), raw...),
+		Raw: raw,
 	}
 	for _, b := range cr.Message.Content {
 		if b.Type == "text" && b.Text != "" {

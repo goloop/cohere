@@ -47,7 +47,7 @@ func (c *Client) Models(ctx context.Context) ([]Model, error) {
 // GetModel retrieves one model by name.
 func (c *Client) GetModel(ctx context.Context, name string) (*Model, error) {
 	var m Model
-	if err := c.getJSON(ctx, "/v1/models/"+name, &m); err != nil {
+	if err := c.getJSON(ctx, "/v1/models/"+url.PathEscape(name), &m); err != nil {
 		return nil, err
 	}
 	return &m, nil

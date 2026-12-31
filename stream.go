@@ -19,7 +19,12 @@ type StreamEvent struct {
 	Index int    `json:"index"`
 	Delta struct {
 		FinishReason string `json:"finish_reason"`
-		Message      struct {
+
+		// Error describes a generation that failed after the stream started.
+		// It arrives with the finish reason "ERROR" or "TIMEOUT".
+		Error string `json:"error"`
+
+		Message struct {
 			Content struct {
 				Text string `json:"text"`
 			} `json:"content"`
@@ -39,6 +44,31 @@ type StreamEvent struct {
 type toolAcc struct {
 	id, name string
 	args     []byte
+}
+
+// finishError reports a generation that failed after the stream started. The
+// HTTP status was 200 by then, so the finish reason is the only sign that the
+// text already delivered is not a whole answer.
+func finishError(ev StreamEvent, data string) error {
+	status := 0
+	switch ev.Delta.FinishReason {
+	case "ERROR":
+		status = http.StatusInternalServerError
+	case "TIMEOUT":
+		status = http.StatusGatewayTimeout
+	default:
+		return nil
+	}
+	msg := ev.Delta.Error
+	if msg == "" {
+		msg = "generation ended with " + ev.Delta.FinishReason
+	}
+	return &ai.APIError{
+		Status:  status,
+		Type:    ev.Delta.FinishReason,
+		Message: msg,
+		Raw:     json.RawMessage(data),
+	}
 }
 
 // Stream implements [ai.Client] over the streaming v2 chat API.
@@ -78,6 +108,7 @@ func (c *Client) Stream(
 			return yield(ai.Chunk{ToolCall: &call, Raw: raw}, nil)
 		}
 
+	events:
 		for data, err := range ai.SSEEvents(resp.Body) {
 			if err != nil {
 				yield(ai.Chunk{}, err)
@@ -121,11 +152,18 @@ func (c *Client) Stream(
 					}
 				}
 			case "message-end":
+				if err := finishError(ev, data); err != nil {
+					yield(ai.Chunk{}, err)
+					return
+				}
 				sawEnd = true
 				usage = ai.Usage{
 					InputTokens:  int(ev.Delta.Usage.Tokens.InputTokens),
 					OutputTokens: int(ev.Delta.Usage.Tokens.OutputTokens),
 				}
+				// Nothing follows message-end, so the reply does not wait
+				// for the server to close the connection.
+				break events
 			}
 		}
 
